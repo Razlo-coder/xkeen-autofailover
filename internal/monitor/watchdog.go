@@ -117,6 +117,17 @@ func (w *Watchdog) publishStatus() {
 	}
 }
 
+func (w *Watchdog) refreshSubscriptionAutomatically(ctx context.Context) error {
+	if !w.subscription.HasAutoRefreshSource() {
+		return ctx.Err()
+	}
+	_, err := w.subscription.AutoRefreshContext(ctx)
+	if err == nil && w.eventBus != nil {
+		w.eventBus.Publish(sse.Event{Type: "subscription", Data: map[string]bool{"updated": true}})
+	}
+	return err
+}
+
 // Start runs the watchdog loop until ctx is cancelled.
 func (w *Watchdog) Start(ctx context.Context) {
 	// Open the log file
@@ -436,7 +447,7 @@ func (w *Watchdog) handleFailover(reason string) {
 	}
 
 	// Refresh the subscription (the active server is matched by RawURI)
-	if _, err := w.subscription.Refresh(); err != nil {
+	if err := w.refreshSubscriptionAutomatically(context.Background()); err != nil {
 		w.writeLog("[WARN] Не удалось обновить подписку: %v", err)
 	}
 
@@ -476,7 +487,7 @@ func (w *Watchdog) handleFailover(reason string) {
 func (w *Watchdog) handlePoolFailover(reason string, top xkeen.Topology) {
 	w.writeLog("[POOL] %s — выбор ноды за балансировщиком %q, проверяю состав пула", reason, top.BalancerTag)
 
-	if _, err := w.subscription.Refresh(); err != nil {
+	if err := w.refreshSubscriptionAutomatically(context.Background()); err != nil {
 		w.writeLog("[WARN] Не удалось обновить подписку: %v", err)
 	}
 

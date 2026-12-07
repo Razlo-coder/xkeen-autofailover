@@ -57,8 +57,8 @@ func (h *Handlers) HandleGetSubscription(w http.ResponseWriter, r *http.Request)
 		"last_updated": data.LastUpdated,
 		"server_count": len(data.Servers),
 		"sources": []map[string]interface{}{
-			{"id": 0, "name": firstName, "detected_name": data.DetectedName, "custom_name": data.Name, "url": data.URL, "last_updated": data.LastUpdated, "server_count": counts[0]},
-			{"id": 1, "name": secondName, "detected_name": data.SecondaryDetectedName, "custom_name": data.SecondaryName, "url": data.SecondaryURL, "last_updated": data.SecondaryLastUpdated, "server_count": counts[1]},
+			{"id": 0, "name": firstName, "detected_name": data.DetectedName, "custom_name": data.Name, "url": data.URL, "last_updated": data.LastUpdated, "server_count": counts[0], "suspended": data.Suspended},
+			{"id": 1, "name": secondName, "detected_name": data.SecondaryDetectedName, "custom_name": data.SecondaryName, "url": data.SecondaryURL, "last_updated": data.SecondaryLastUpdated, "server_count": counts[1], "suspended": data.SecondarySuspended},
 		},
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -91,6 +92,51 @@ func TestRefreshBothKeepsCachedSourceWhenOneProviderFails(t *testing.T) {
 	}
 	if servers := sm.GetServers(); len(servers) != 2 || servers[0].RawURI != uriA || servers[1].RawURI != uriC {
 		t.Fatal("failed refresh destroyed cached servers")
+	}
+}
+
+func TestSuspendedSubscriptionSkipsAutomaticRefreshUntilManualRecovery(t *testing.T) {
+	ctx := context.Background()
+	primary, changePrimary := subServer(t, uriA)
+	notice := strings.SplitN(uriC, "#", 2)[0] + "#" + url.PathEscape("⛔ Доступ приостановлен на сутки")
+	var count atomic.Int32
+	var response atomic.Value
+	response.Store(uriC)
+	secondary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		count.Add(1)
+		_, _ = w.Write([]byte(response.Load().(string)))
+	}))
+	defer secondary.Close()
+	dir := t.TempDir()
+	sm := NewSubscriptionManager(dir)
+	if _, err := sm.UpdateURL(primary.URL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sm.UpdateSourceContext(ctx, 1, secondary.URL); err != nil {
+		t.Fatal(err)
+	}
+	response.Store(body(notice))
+	servers, err := sm.AutoRefreshContext(ctx)
+	if err != nil || len(servers) != 1 || servers[0].RawURI != uriA || !sm.GetData().SecondarySuspended {
+		t.Fatalf("suspension was not isolated to the second subscription: %v, %v", servers, err)
+	}
+
+	sm = NewSubscriptionManager(dir)
+	if err := sm.Load(); err != nil {
+		t.Fatal(err)
+	}
+	changePrimary(uriB)
+	response.Store(uriC)
+	servers, err = sm.AutoRefreshContext(ctx)
+	if err != nil || count.Load() != 2 || len(servers) != 1 || servers[0].RawURI != uriB {
+		t.Fatalf("automatic refresh did not skip the suspended source: requests=%d, %v, %v", count.Load(), servers, err)
+	}
+	servers, err = sm.RefreshContext(ctx)
+	if err != nil || count.Load() != 3 || len(servers) != 2 || sm.GetData().SecondarySuspended {
+		t.Fatalf("manual refresh did not restore the source: requests=%d, %v, %v", count.Load(), servers, err)
+	}
+	if _, err := sm.AutoRefreshContext(ctx); err != nil || count.Load() != 4 {
+		t.Fatalf("automatic refresh did not resume: requests=%d, %v", count.Load(), err)
 	}
 }
 

@@ -113,6 +113,7 @@ export type SubscriptionInfo = {
         url: string
         last_updated: string
         server_count: number
+        suspended?: boolean
     }[]
 }
 

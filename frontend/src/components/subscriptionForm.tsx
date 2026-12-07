@@ -13,6 +13,7 @@ type Source = {
     url: string
     last_updated: string
     server_count: number
+    suspended?: boolean
 }
 
 function formatDate(dateStr: string) {
@@ -120,6 +121,11 @@ function SourceForm({
                     <p className='text-muted-foreground'>
                         Обновлено: {formatDate(source.last_updated)}
                     </p>
+                    {source.suspended && (
+                        <p role='status' className='text-amber-600 dark:text-amber-400'>
+                            Доступ приостановлен. Нажмите «Обновить», чтобы проверить доступ снова.
+                        </p>
+                    )}
                 </div>
             ) : (
                 <p className='text-xs text-muted-foreground'>Не добавлена</p>

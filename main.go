@@ -262,8 +262,11 @@ func runSubscriptionRefresh(ctx context.Context, cfg *models.Config, sm *xkeen.S
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if !sm.HasAutoRefreshSource() {
+				continue
+			}
 			if cfg.VerifiedFailover.Enabled {
-				if servers, err := wd.RefreshVerifiedContext(ctx, ""); err != nil {
+				if servers, err := wd.AutoRefreshVerifiedContext(ctx); err != nil {
 					wd.Log("[AUTO-UPDATE] %v", err)
 				} else {
 					wd.Log("[AUTO-UPDATE] Подписка обновлена (%d серверов)", len(servers))
@@ -278,7 +281,7 @@ func runSubscriptionRefresh(ctx context.Context, cfg *models.Config, sm *xkeen.S
 
 			var err error
 			for attempt := 0; attempt < 2; attempt++ {
-				if _, err = sm.Refresh(); err == nil {
+				if _, err = sm.AutoRefreshContext(ctx); err == nil {
 					break
 				}
 				select {

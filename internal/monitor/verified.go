@@ -243,7 +243,7 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 			w.writeLog("[SPEED] %.1f Мбит/с, порог %d Мбит/с, медленных проверок %d/2", mbps, w.config.VerifiedFailover.SpeedThresholdMbps, slowCount)
 			w.publishStatus()
 			if slowCount >= 2 {
-				if _, err := w.subscription.RefreshContext(ctx); err != nil {
+				if err := w.refreshSubscriptionAutomatically(ctx); err != nil {
 					w.writeLog("[SPEED] Обновление подписки недоступно, использую сохранённые серверы: %v", err)
 				}
 				if err := w.tryVerifiedCandidatesMode(ctx, ob, nil, false, true); err != nil && ctx.Err() == nil {
@@ -279,7 +279,7 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 			if fails == 1 {
 				// The status is already offline. Try a fast preferred replacement
 				// now; keep the configured failure count for slower fallbacks.
-				if _, err := w.subscription.RefreshContext(ctx); err != nil {
+				if err := w.refreshSubscriptionAutomatically(ctx); err != nil {
 					w.writeLog("[VERIFY] Обновление недоступно, использую сохранённые серверы: %v", err)
 				}
 				w.rememberVerifiedCurrent(ob)
@@ -296,7 +296,7 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 	w.lastVerifiedAttempt = time.Now()
 	// A fresh subscription is helpful, but recovery still works from the cached
 	// list if the provider is unreachable. Never apply its first entry blindly.
-	if _, err := w.subscription.RefreshContext(ctx); err != nil {
+	if err := w.refreshSubscriptionAutomatically(ctx); err != nil {
 		w.writeLog("[VERIFY] Обновление недоступно, использую сохранённые серверы: %v", err)
 	}
 	w.rememberVerifiedCurrent(ob)
@@ -323,7 +323,7 @@ func (w *Watchdog) returnVerifiedPriority(ctx context.Context, current map[strin
 	w.lastPriorityAttempt = time.Now()
 	logicalCurrent := *w.verifiedCurrent
 	w.writeLog("[PRIORITY] Обновляю подписку и проверяю более приоритетные серверы")
-	if _, err := w.subscription.RefreshContext(ctx); err != nil {
+	if err := w.refreshSubscriptionAutomatically(ctx); err != nil {
 		w.writeLog("[PRIORITY] Обновление недоступно, использую сохранённый список: %v", err)
 	}
 	w.rememberVerifiedCurrent(current)
@@ -594,7 +594,15 @@ func (w *Watchdog) RefreshVerifiedContext(ctx context.Context, newURL string) ([
 }
 
 func (w *Watchdog) RefreshVerifiedSourceContext(ctx context.Context, source int, newURL string) ([]models.Server, error) {
-	ctx, finish, err := w.lockVerifiedOperation(ctx, true)
+	return w.refreshVerifiedSourceContext(ctx, source, newURL, false)
+}
+
+func (w *Watchdog) AutoRefreshVerifiedContext(ctx context.Context) ([]models.Server, error) {
+	return w.refreshVerifiedSourceContext(ctx, 0, "", true)
+}
+
+func (w *Watchdog) refreshVerifiedSourceContext(ctx context.Context, source int, newURL string, automatic bool) ([]models.Server, error) {
+	ctx, finish, err := w.lockVerifiedOperation(ctx, !automatic)
 	if err != nil {
 		return nil, err
 	}
@@ -604,7 +612,9 @@ func (w *Watchdog) RefreshVerifiedSourceContext(ctx context.Context, source int,
 		w.rememberVerifiedCurrent(ob)
 	}
 	hadServers := len(w.subscription.GetServers()) > 0
-	if newURL != "" || source == 1 {
+	if automatic {
+		servers, err = w.subscription.AutoRefreshContext(ctx)
+	} else if newURL != "" || source == 1 {
 		servers, err = w.subscription.UpdateSourceContext(ctx, source, newURL)
 	} else {
 		servers, err = w.subscription.RefreshContext(ctx)

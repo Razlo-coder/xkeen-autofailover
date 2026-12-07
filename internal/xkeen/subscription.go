@@ -141,6 +141,7 @@ func (sm *SubscriptionManager) UpdateSourceContext(ctx context.Context, source i
 		sm.data.SecondaryURL = ""
 		sm.data.SecondaryName = ""
 		sm.data.SecondaryDetectedName = ""
+		sm.data.SecondarySuspended = false
 		sm.applyRefreshLocked(source, nil)
 		sm.data.SecondaryLastUpdated = time.Time{}
 		servers := append([]models.Server(nil), sm.data.Servers...)
@@ -158,13 +159,17 @@ func (sm *SubscriptionManager) UpdateSourceContext(ctx context.Context, source i
 		return nil, err
 	}
 	if source == 0 {
+		if sm.data.URL != url {
+			sm.data.DetectedName = ""
+		}
 		sm.data.URL = url
-		sm.data.DetectedName = fetched.title
 	} else {
+		if sm.data.SecondaryURL != url {
+			sm.data.SecondaryDetectedName = ""
+		}
 		sm.data.SecondaryURL = url
-		sm.data.SecondaryDetectedName = fetched.title
 	}
-	sm.applyRefreshLocked(source, fetched.servers)
+	sm.applyDownloadLocked(source, fetched)
 	combined := append([]models.Server(nil), sm.data.Servers...)
 	sm.mu.Unlock()
 
@@ -177,16 +182,43 @@ func (sm *SubscriptionManager) Refresh() ([]models.Server, error) {
 }
 
 func (sm *SubscriptionManager) RefreshContext(ctx context.Context) ([]models.Server, error) {
+	return sm.refreshContext(ctx, false)
+}
+
+func (sm *SubscriptionManager) AutoRefreshContext(ctx context.Context) ([]models.Server, error) {
+	return sm.refreshContext(ctx, true)
+}
+
+func (sm *SubscriptionManager) HasAutoRefreshSource() bool {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return (sm.data.URL != "" && !sm.data.Suspended) ||
+		(sm.data.SecondaryURL != "" && !sm.data.SecondarySuspended)
+}
+
+func (sm *SubscriptionManager) refreshContext(ctx context.Context, automatic bool) ([]models.Server, error) {
 	sm.mu.RLock()
 	urls := [2]string{sm.data.URL, sm.data.SecondaryURL}
+	if automatic {
+		if sm.data.Suspended {
+			urls[0] = ""
+		}
+		if sm.data.SecondarySuspended {
+			urls[1] = ""
+		}
+		if urls[0] == "" && urls[1] == "" && (sm.data.URL != "" || sm.data.SecondaryURL != "") {
+			servers := append([]models.Server(nil), sm.data.Servers...)
+			sm.mu.RUnlock()
+			return servers, ctx.Err()
+		}
+	}
 	sm.mu.RUnlock()
 
 	if urls[0] == "" && urls[1] == "" {
 		return nil, fmt.Errorf("URL подписки не задан")
 	}
 	type download struct {
-		servers []models.Server
-		title   string
+		fetched downloadedSubscription
 		err     error
 	}
 	var results [2]download
@@ -199,7 +231,7 @@ func (sm *SubscriptionManager) RefreshContext(ctx context.Context) ([]models.Ser
 		go func() {
 			defer wg.Done()
 			fetched, err := sm.downloadAndParseContext(ctx, url)
-			results[source] = download{servers: fetched.servers, title: fetched.title, err: err}
+			results[source] = download{fetched: fetched, err: err}
 		}()
 	}
 	wg.Wait()
@@ -219,12 +251,7 @@ func (sm *SubscriptionManager) RefreshContext(ctx context.Context) ([]models.Ser
 			failures = append(failures, fmt.Sprintf("подписка %d: %v", source+1, results[source].err))
 			continue
 		}
-		sm.applyRefreshLocked(source, results[source].servers)
-		if source == 0 {
-			sm.data.DetectedName = results[source].title
-		} else {
-			sm.data.SecondaryDetectedName = results[source].title
-		}
+		sm.applyDownloadLocked(source, results[source].fetched)
 		succeeded = true
 	}
 	servers := append([]models.Server(nil), sm.data.Servers...)
@@ -239,6 +266,21 @@ func (sm *SubscriptionManager) RefreshContext(ctx context.Context) ([]models.Ser
 		log.Printf("[SUBSCRIPTION] Частичное обновление: %s; сохранённые серверы недоступной подписки оставлены", strings.Join(failures, "; "))
 	}
 	return servers, sm.Save()
+}
+
+func (sm *SubscriptionManager) applyDownloadLocked(source int, fetched downloadedSubscription) {
+	if source == 0 {
+		sm.data.Suspended = fetched.suspended
+		if !fetched.suspended || fetched.title != "" {
+			sm.data.DetectedName = fetched.title
+		}
+	} else {
+		sm.data.SecondarySuspended = fetched.suspended
+		if !fetched.suspended || fetched.title != "" {
+			sm.data.SecondaryDetectedName = fetched.title
+		}
+	}
+	sm.applyRefreshLocked(source, fetched.servers)
 }
 
 func (sm *SubscriptionManager) sourceURLLocked(source int) string {
@@ -522,8 +564,9 @@ func (sm *SubscriptionManager) SelectNext() (*models.Server, error) {
 }
 
 type downloadedSubscription struct {
-	servers []models.Server
-	title   string
+	servers   []models.Server
+	title     string
+	suspended bool
 }
 
 func (sm *SubscriptionManager) downloadAndParseContext(ctx context.Context, url string) (downloadedSubscription, error) {
@@ -578,7 +621,22 @@ func (sm *SubscriptionManager) downloadAndParseContext(ctx context.Context, url 
 	if err != nil {
 		return downloadedSubscription{}, err
 	}
-	return downloadedSubscription{servers: servers, title: subscriptionProfileTitle(resp.Header.Get("Profile-Title"), body)}, nil
+	fetched := downloadedSubscription{servers: servers, title: subscriptionProfileTitle(resp.Header.Get("Profile-Title"), body)}
+	if len(servers) == 1 {
+		name := strings.TrimLeftFunc(strings.ToLower(servers[0].Name), func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+		})
+		name = strings.Join(strings.Fields(name), " ")
+		const notice = "доступ приостановлен"
+		suffix, found := strings.CutPrefix(name, notice)
+		if found && (suffix == "" || strings.TrimLeftFunc(suffix, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+		}) != suffix) {
+			fetched.suspended = true
+			fetched.servers = nil
+		}
+	}
+	return fetched, nil
 }
 
 func subscriptionDownloadError(err error) error {

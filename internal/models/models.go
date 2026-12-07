@@ -163,10 +163,12 @@ type SubscriptionData struct {
 	Name                  string    `json:"name,omitempty"`
 	DetectedName          string    `json:"detected_name,omitempty"`
 	LastUpdated           time.Time `json:"last_updated"`
+	Suspended             bool      `json:"suspended,omitempty"`
 	SecondaryURL          string    `json:"secondary_url,omitempty"`
 	SecondaryName         string    `json:"secondary_name,omitempty"`
 	SecondaryDetectedName string    `json:"secondary_detected_name,omitempty"`
 	SecondaryLastUpdated  time.Time `json:"secondary_last_updated,omitempty"`
+	SecondarySuspended    bool      `json:"secondary_suspended,omitempty"`
 	Servers               []Server  `json:"servers"`
 	ActiveID              int       `json:"active_id"`
 }
