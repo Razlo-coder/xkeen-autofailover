@@ -3,6 +3,7 @@ package xkeen
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,6 +85,28 @@ func TestSubscriptionImportShareLinkVariants(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOutboundForServerKeepsFinalMaskFromVLESSLink(t *testing.T) {
+	const uri = "vless://00000000-0000-4000-8000-000000000002@192.0.2.2:443?type=tcp"
+	const mask = `{"tcp":[{"type":"header-custom","settings":{"clients":[]}}]}`
+	server := &models.Server{Protocol: "vless", RawURI: uri + "&fm=" + url.QueryEscape(mask)}
+	out, err := OutboundForServer(nil, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(mapOf(out["streamSettings"])["finalmask"])
+	if err != nil || string(got) != `{"tcp":[{"settings":{"clients":[]},"type":"header-custom"}]}` {
+		t.Fatalf("finalmask = %s, error = %v", got, err)
+	}
+	server.RawURI = uri
+	next, err := OutboundForServer(out, server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := mapOf(next["streamSettings"])["finalmask"]; exists {
+		t.Fatal("new server inherited the previous mask")
 	}
 }
 

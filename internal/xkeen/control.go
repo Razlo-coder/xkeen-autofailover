@@ -184,6 +184,47 @@ func mainCorePIDs(core string) map[string]bool {
 	return pids
 }
 
+// Maintenance runs an XKeen command that can restart the installed core.
+func Maintenance(dispatcher, core string, timeout time.Duration, args ...string) (string, error) {
+	restartMu.Lock()
+	if restarting {
+		restartMu.Unlock()
+		return "", fmt.Errorf("ядро сейчас перезапускается")
+	}
+	restarting = true
+	restartMu.Unlock()
+	wasRunning := len(mainCorePIDs(core)) > 0
+	if OnRestartStateChange != nil {
+		OnRestartStateChange(true)
+	}
+	defer func() {
+		runningMu.Lock()
+		runningCheckedAt = time.Time{}
+		runningMu.Unlock()
+		restartMu.Lock()
+		restarting = false
+		restartMu.Unlock()
+		if OnRestartStateChange != nil {
+			OnRestartStateChange(false)
+		}
+	}()
+	output, err := runXkeen(dispatcher, timeout, args...)
+	if !wasRunning {
+		return output, err
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for len(mainCorePIDs(core)) == 0 {
+		if time.Now().After(deadline) {
+			if err != nil {
+				return output, err
+			}
+			return "", fmt.Errorf("после обновления процесс %s не запустился", core)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return output, err
+}
+
 // Start starts the proxy core. The `on` argument mirrors what `xkeen -start`
 // passes to the init script, so autostart state is not consulted.
 func Start(dispatcher string) (string, error) {

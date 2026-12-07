@@ -11,6 +11,7 @@ import (
 	"xkeen-panel/internal/auth"
 	"xkeen-panel/internal/coreupdate"
 	"xkeen-panel/internal/geoip"
+	"xkeen-panel/internal/infraupdate"
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/monitor"
 	"xkeen-panel/internal/sse"
@@ -31,9 +32,11 @@ type Server struct {
 	eventBus     *sse.EventBus
 	frontendFS   fs.FS
 	coreUpdater  *coreupdate.Updater
+	infraUpdater *infraupdate.Updater
 }
 
-func (s *Server) SetCoreUpdater(updater *coreupdate.Updater) { s.coreUpdater = updater }
+func (s *Server) SetCoreUpdater(updater *coreupdate.Updater)   { s.coreUpdater = updater }
+func (s *Server) SetInfraUpdater(updater *infraupdate.Updater) { s.infraUpdater = updater }
 
 func New(cfg *models.Config, um *auth.UserManager, sub *xkeen.SubscriptionManager, wd *monitor.Watchdog, det *xkeen.Detector, pool *xkeen.PoolStore, matcher *geoip.Matcher, bus *sse.EventBus, frontendFS fs.FS) *Server {
 	return &Server{
@@ -101,6 +104,12 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/core-update/check", updates.HandleCheck)
 				r.Post("/core-update/apply", updates.HandleApply)
 				r.Post("/core-update/rollback", updates.HandleRollback)
+			}
+			if s.infraUpdater != nil {
+				updates := api.NewInfraUpdateHandler(s.infraUpdater)
+				r.Get("/infra-update", updates.HandleStatus)
+				r.Post("/infra-update/check", updates.HandleCheck)
+				r.Post("/infra-update/{item}/apply", updates.HandleApply)
 			}
 
 			r.Get("/status", handlers.HandleStatus)

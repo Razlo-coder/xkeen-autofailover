@@ -10,11 +10,13 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 	"xkeen-panel/internal/auth"
 	"xkeen-panel/internal/coreupdate"
 	"xkeen-panel/internal/geoip"
+	"xkeen-panel/internal/infraupdate"
 	"xkeen-panel/internal/models"
 	"xkeen-panel/internal/monitor"
 	"xkeen-panel/internal/server"
@@ -199,6 +201,24 @@ func main() {
 	// HTTP server
 	srv := server.New(cfg, userManager, subManager, watchdog, detector, poolStore, geoMatcher, eventBus, frontendFS)
 	srv.SetCoreUpdater(coreUpdater)
+	if cfg.VerifiedFailover.Enabled {
+		geoDir := filepath.Dir(cfg.GeoIPPath)
+		if geoPath := geoip.FindDat(cfg.GeoIPPath); geoPath != "" {
+			geoDir = filepath.Dir(geoPath)
+		}
+		updater := infraupdate.New(infraupdate.Options{
+			Runtime: detector.Runtime,
+			Refresh: detector.InvalidateRuntime,
+			GeoDir:  geoDir,
+			Lock:    watchdog.LockCoreOperation,
+			Log:     watchdog.Log,
+			Publish: func(state infraupdate.State) {
+				eventBus.Publish(sse.Event{Type: "infra-update", Data: state})
+			},
+		})
+		srv.SetInfraUpdater(updater)
+		go updater.Run(ctx)
+	}
 	httpServer := &http.Server{
 		Addr:    fmt.Sprintf(":%d", cfg.Port),
 		Handler: srv.Handler(),

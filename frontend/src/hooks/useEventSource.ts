@@ -55,6 +55,10 @@ export function useEventSource() {
                 qc.setQueryData(['core-update'], JSON.parse(e.data))
             })
 
+            es.addEventListener('infra-update', e => {
+                qc.setQueryData(['infra-update'], JSON.parse(e.data))
+            })
+
             es.onerror = () => {
                 es.close()
                 esRef.current = null

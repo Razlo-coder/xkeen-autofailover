@@ -9,6 +9,7 @@ import { SubscriptionForm } from '@/components/subscriptionForm'
 import { ServerList } from '@/components/serverList'
 import { Controls } from '@/components/controls'
 import { CoreUpdateCard } from '@/components/coreUpdateCard'
+import { InfraUpdateCard } from '@/components/infraUpdateCard'
 import { XKeenCard } from '@/components/xkeenCard'
 import { SettingsCard } from '@/components/settingsCard'
 import { PasskeyCard } from '@/components/passkeyCard'
@@ -337,6 +338,7 @@ export function DashboardPage() {
                             }
                         />
                         <CoreUpdateCard />
+                        {s?.verified_failover && <InfraUpdateCard />}
                         {!s?.verified_failover && (
                             <XKeenCard
                                 status={s}

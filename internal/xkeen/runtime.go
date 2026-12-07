@@ -127,6 +127,14 @@ func (d *Detector) Topology() Topology {
 	return d.topo
 }
 
+// InvalidateRuntime drops cached installation metadata after updating XKeen.
+func (d *Detector) InvalidateRuntime() {
+	d.mu.Lock()
+	d.cachedAt = time.Time{}
+	d.mu.Unlock()
+	d.InvalidateTopology()
+}
+
 // InvalidateTopology drops the cache after the panel rewrites the config.
 func (d *Detector) InvalidateTopology() {
 	d.topoMu.Lock()
