@@ -7,14 +7,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-const tokenExpiry = 24 * time.Hour
-
-// GenerateToken issues a JWT.
+// New browser sessions have no deadline. ValidateToken still honors exp on older tokens.
 func GenerateToken(username, secret string) (string, error) {
 	claims := jwt.MapClaims{
 		"sub": username,
 		"iat": time.Now().Unix(),
-		"exp": time.Now().Add(tokenExpiry).Unix(),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

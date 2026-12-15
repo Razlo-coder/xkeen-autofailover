@@ -56,7 +56,17 @@ func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 
 	// Middleware
-	r.Use(middleware.Logger)
+	// EventSource sends the session token in the URL. Keep it out of access logs.
+	r.Use(func(next http.Handler) http.Handler {
+		logged := middleware.Logger(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Query().Has("token") {
+				next.ServeHTTP(w, req)
+				return
+			}
+			logged.ServeHTTP(w, req)
+		})
+	})
 	r.Use(middleware.Recoverer)
 
 	// Login rate limiter: 5 attempts per minute
