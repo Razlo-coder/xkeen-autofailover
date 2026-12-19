@@ -182,9 +182,6 @@ export function DashboardPage() {
             api.post('/api/watchdog/toggle', { active }),
         onMutate: active => {
             if (!active) cancelLatency()
-            qc.setQueryData<Status>(['status'], old =>
-                old ? { ...old, watchdog_active: active } : old,
-            )
         },
         onSettled: () => {
             qc.invalidateQueries({ queryKey: ['status'] })
@@ -218,6 +215,7 @@ export function DashboardPage() {
                             <StatusBadge
                                 connected={s?.connected ?? false}
                                 xrayRunning={s?.xray_running ?? false}
+                                watchdogActive={s?.watchdog_active}
                                 latency={s?.latency_ms ?? -1}
                                 qualityDegraded={s?.quality_degraded ?? false}
                                 speedMbps={s?.speed_mbps ?? 0}
@@ -326,7 +324,11 @@ export function DashboardPage() {
                             <AutomationCard servers={servers.data ?? []} />
                         )}
                         <Controls
-                            watchdogActive={s?.watchdog_active ?? false}
+                            watchdogActive={
+                                toggleWatchdog.isPending
+                                    ? toggleWatchdog.variables
+                                    : (s?.watchdog_active ?? false)
+                            }
                             coreRunning={s?.xray_running ?? false}
                             stopping={stop.isPending}
                             canStop={restarting || selectServer.isPending}

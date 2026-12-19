@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils'
 export function StatusBadge({
     connected,
     xrayRunning,
+    watchdogActive,
     latency,
     qualityDegraded = false,
     speedMbps = 0,
@@ -10,6 +11,7 @@ export function StatusBadge({
 }: {
     connected: boolean
     xrayRunning: boolean
+    watchdogActive: boolean | undefined
     latency: number
     qualityDegraded?: boolean
     speedMbps?: number
@@ -78,6 +80,32 @@ export function StatusBadge({
                     ↓ {speedMbps.toFixed(1)} Мбит/с{speedDegraded ? ' · низкая скорость' : ''}
                 </span>
             )}
+            <span
+                role='status'
+                title='Watchdog — автоматическая замена сервера при сбое VPN'
+                className={cn(
+                    'inline-flex items-center gap-1.5 text-xs text-muted-foreground',
+                    watchdogActive === false &&
+                        'rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-300',
+                )}
+            >
+                <span
+                    aria-hidden='true'
+                    className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        watchdogActive === undefined
+                            ? 'bg-zinc-500'
+                            : watchdogActive
+                              ? 'bg-emerald-500'
+                              : 'bg-amber-500',
+                    )}
+                />
+                {watchdogActive === undefined
+                    ? 'Автовосстановление — нет данных'
+                    : watchdogActive
+                      ? 'Автовосстановление вкл.'
+                      : 'Автовосстановление выкл.'}
+            </span>
         </div>
     )
 }

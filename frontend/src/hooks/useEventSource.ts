@@ -20,6 +20,9 @@ export function useEventSource() {
             esRef.current = es
 
             es.onopen = () => {
+                if (attempt.current > 0) {
+                    qc.invalidateQueries({ queryKey: ['status'] })
+                }
                 attempt.current = 0
             }
 
