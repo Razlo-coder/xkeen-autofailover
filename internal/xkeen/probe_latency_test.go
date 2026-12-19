@@ -4,9 +4,21 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestProbeDiagnosticsOmitPrivateURLs(t *testing.T) {
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer target.Close()
+	result := probeHTTPS(context.Background(), target.Client(), []string{target.URL + "/private?key=secret"})
+	if result.OK || !strings.Contains(result.Diagnostics, "HTTP 403") || strings.Contains(result.Diagnostics, "private") || strings.Contains(result.Diagnostics, "secret") {
+		t.Fatalf("unexpected diagnostic: %+v", result)
+	}
+}
 
 func TestProbeLatencyDoesNotIncludeAnotherDestinationTimeout(t *testing.T) {
 	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

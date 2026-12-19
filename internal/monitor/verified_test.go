@@ -36,6 +36,43 @@ func verifiedWatchdog(t *testing.T) *Watchdog {
 	return w
 }
 
+func TestStatusWithoutAutoRecovery(t *testing.T) {
+	w := verifiedWatchdog(t)
+	w.SetActive(false)
+	running, reachable := false, true
+	w.verifiedApplier.Running = func() bool { return running }
+	w.verifiedProbe = func(context.Context, map[string]interface{}) (xkeen.ProbeResult, error) {
+		t.Fatal("unexpected candidate probe")
+		return xkeen.ProbeResult{}, nil
+	}
+	calls := 0
+	w.liveProbe = func(context.Context, map[string]interface{}) (xkeen.ProbeResult, error) {
+		calls++
+		return xkeen.ProbeResult{OK: reachable, Latency: 123}, nil
+	}
+	w.liveSpeedProbe = func(context.Context) (float64, error) {
+		t.Fatal("unexpected speed test")
+		return 0, nil
+	}
+	ctx := context.Background()
+	w.checkVerified(ctx)
+	if calls != 0 || w.connected {
+		t.Fatal("stopped Xray was probed")
+	}
+	running = true
+	w.checkVerified(ctx)
+	if !w.connected || w.lastLatency != 123 || w.IsActive() {
+		t.Fatal("manual start did not restore status independently of automation")
+	}
+	reachable = false
+	w.checkVerified(ctx)
+	w.SetActive(true)
+	w.checkVerifiedMode(ctx, true)
+	if w.connected || calls != 3 || w.failCount != 0 || !w.lastVerifiedAttempt.IsZero() {
+		t.Fatal("status-only check triggered recovery or retained stale status")
+	}
+}
+
 func TestManualSelectionCancelsBulkPingWithoutOverlappingProbes(t *testing.T) {
 	w := verifiedWatchdog(t)
 	importVerified(t, w)

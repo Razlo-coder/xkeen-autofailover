@@ -448,6 +448,7 @@ func (h *Handlers) HandleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("[RESTART-API] Успешно: %s", output)
+	h.watchdog.RequestCoreStatus()
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "restarted",
@@ -469,6 +470,7 @@ func (h *Handlers) HandleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.watchdog.RequestCoreStatus()
 	writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "output": output})
 }
 

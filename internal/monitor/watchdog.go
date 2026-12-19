@@ -27,6 +27,7 @@ const (
 )
 
 type Watchdog struct {
+	statusRequested         chan struct{}
 	operationMu             sync.Mutex
 	verifiedCheckMu         sync.Mutex
 	verifiedCheckCancel     context.CancelFunc
@@ -80,6 +81,7 @@ type Watchdog struct {
 
 func NewWatchdog(cfg *models.Config, sub *xkeen.SubscriptionManager, det *xkeen.Detector) *Watchdog {
 	return &Watchdog{
+		statusRequested:    make(chan struct{}, 1),
 		config:             cfg,
 		subscription:       sub,
 		detector:           det,
@@ -170,12 +172,10 @@ func (w *Watchdog) Start(ctx context.Context) {
 			}
 			w.logMu.Unlock()
 			return
+		case <-w.statusRequested:
+			w.checkVerifiedMode(ctx, true)
 		case <-ticker.C:
-			w.mu.RLock()
-			active := w.active
-			w.mu.RUnlock()
-
-			if active {
+			if w.config.VerifiedFailover.Enabled || w.IsActive() {
 				w.checkWithContext(ctx)
 			}
 		}

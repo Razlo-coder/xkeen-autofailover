@@ -160,16 +160,43 @@ func (w *Watchdog) acceptableQuality(result xkeen.ProbeResult) bool {
 	return result.OK && (!p.QualityEnabled || (result.Latency >= 0 && result.Latency <= p.QualityThresholdMs))
 }
 
+// Allow Xray to open its listener and the process cache to expire after start.
+// Queue a read-only check so startup alone cannot trigger a server change.
+func (w *Watchdog) RequestCoreStatus() {
+	if !w.config.VerifiedFailover.Enabled {
+		return
+	}
+	time.AfterFunc(2500*time.Millisecond, func() {
+		select {
+		case w.statusRequested <- struct{}{}:
+		default:
+		}
+	})
+}
+
 func (w *Watchdog) checkVerified(ctx context.Context) {
+	w.checkVerifiedMode(ctx, false)
+}
+
+func (w *Watchdog) checkVerifiedMode(ctx context.Context, statusOnly bool) {
 	ctx, finish, err := w.lockVerifiedOperation(ctx, false)
 	if err != nil {
 		return
 	}
 	defer finish()
-	if !w.IsActive() || xkeen.IsRestarting() || ctx.Err() != nil {
+	if xkeen.IsRestarting() || ctx.Err() != nil {
 		return
 	}
 	w.configureVerified()
+	statusOnly = statusOnly || !w.IsActive()
+	if statusOnly && !w.verifiedApplier.Running() {
+		w.MarkCoreStopped()
+		return
+	}
+	if statusOnly && w.liveProbe == nil {
+		w.writeLog("[STATUS] Проверка недоступна: нет локального маршрута Xray")
+		return
+	}
 	ob, err := xkeen.SingleProxy(w.config.OutboundsFile)
 	if err != nil {
 		w.writeLog("[VERIFY] %v", err)
@@ -191,7 +218,7 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 	w.lastCheck = time.Now()
 	w.connected = ok
 	w.lastLatency = result.Latency
-	if ok {
+	if ok && !statusOnly {
 		w.failCount = 0
 		if poor {
 			if w.manualSlowChoice {
@@ -202,8 +229,10 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 		} else {
 			w.qualityFailCount = 0
 		}
-	} else {
-		w.failCount++
+	} else if !ok {
+		if !statusOnly {
+			w.failCount++
+		}
 		w.qualityFailCount = 0
 		w.speedFailCount = 0
 		w.lastSpeedMbps = 0
@@ -219,6 +248,13 @@ func (w *Watchdog) checkVerified(ctx context.Context) {
 		w.endConnection()
 	}
 	w.publishStatus()
+	if !ok && result.Diagnostics != "" {
+		w.writeLog("[VERIFY] Проверка HTTPS: %s", result.Diagnostics)
+	}
+	if statusOnly {
+		w.writeLog("[STATUS] VPN=%v, HTTPS %d/%d, ядро=%v", ok, result.Successes, result.Total, running)
+		return
+	}
 	if ok && w.config.VerifiedFailover.SpeedEnabled && w.liveSpeedProbe != nil &&
 		time.Since(w.lastSpeedCheck) >= time.Duration(w.config.VerifiedFailover.SpeedCheckIntervalSec)*time.Second {
 		w.mu.Lock()

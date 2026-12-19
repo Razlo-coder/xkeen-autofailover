@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,10 +20,11 @@ import (
 )
 
 type ProbeResult struct {
-	OK        bool
-	Latency   int
-	Successes int
-	Total     int
+	Diagnostics string
+	OK          bool
+	Latency     int
+	Successes   int
+	Total       int
 }
 
 const VerifiedProbeConcurrency = 8
@@ -211,8 +213,26 @@ func (p *VPNProber) prepareOutbound(ctx context.Context, ob map[string]interface
 	return nil
 }
 
+// Do not log raw client errors: they can include private URL paths and tokens.
+func probeFailure(err error) string {
+	var dial *net.OpError
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "тайм-аут"
+	case errors.As(err, &cert):
+		return "ошибка сертификата TLS"
+	case errors.As(err, &dial) && dial.Op == "dial" && dial.Addr != nil:
+		if addr, ok := dial.Addr.(*net.TCPAddr); ok && addr.IP.IsLoopback() {
+			return "недоступен локальный порт Xray"
+		}
+	}
+	return "ошибка соединения"
+}
+
 func probeHTTPS(ctx context.Context, client *http.Client, urls []string) ProbeResult {
 	type response struct {
+		reason  string
 		ok      bool
 		latency int
 	}
@@ -222,13 +242,13 @@ func probeHTTPS(ctx context.Context, client *http.Client, urls []string) ProbeRe
 			start := time.Now()
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 			if err != nil {
-				responses <- response{}
+				responses <- response{reason: "неверный адрес проверки"}
 				return
 			}
 			req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; xkeen-panel)")
 			resp, err := client.Do(req)
 			if err != nil {
-				responses <- response{}
+				responses <- response{reason: req.URL.Hostname() + " — " + probeFailure(err)}
 				return
 			}
 			defer resp.Body.Close()
@@ -240,12 +260,20 @@ func probeHTTPS(ctx context.Context, client *http.Client, urls []string) ProbeRe
 			if strings.Contains(target, "/cdn-cgi/trace") {
 				ok = ok && strings.Contains(string(body), "ip=")
 			}
-			responses <- response{ok: ok, latency: int(time.Since(start).Milliseconds())}
+			if !ok {
+				responses <- response{reason: fmt.Sprintf("%s — неожиданный ответ HTTP %d", req.URL.Hostname(), resp.StatusCode)}
+				return
+			}
+			responses <- response{ok: true, latency: int(time.Since(start).Milliseconds())}
 		}(target)
 	}
 	r := ProbeResult{Total: len(urls), Latency: -1}
+	var failures []string
 	for range urls {
 		response := <-responses
+		if response.reason != "" {
+			failures = append(failures, response.reason)
+		}
 		if response.ok {
 			r.Successes++
 			if r.Latency < 0 || response.latency < r.Latency {
@@ -256,6 +284,9 @@ func probeHTTPS(ctx context.Context, client *http.Client, urls []string) ProbeRe
 	// One reachable HTTPS destination proves the tunnel works. Requiring both
 	// would turn one website's outage into a needless server change.
 	r.OK = r.Successes > 0
+	if !r.OK {
+		r.Diagnostics = strings.Join(failures, ", ")
+	}
 	// Report the fastest successful HTTPS exchange (including TLS and body),
 	// never the wait for another destination's timeout. This measures tunnel
 	// responsiveness, not ICMP latency or download throughput.
