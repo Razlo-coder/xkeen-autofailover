@@ -114,6 +114,7 @@ export type SubscriptionInfo = {
         last_updated: string
         server_count: number
         suspended?: boolean
+        suspension_reason?: string
     }[]
 }
 

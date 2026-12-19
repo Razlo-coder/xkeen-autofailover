@@ -98,7 +98,8 @@ func TestRefreshBothKeepsCachedSourceWhenOneProviderFails(t *testing.T) {
 func TestSuspendedSubscriptionSkipsAutomaticRefreshUntilManualRecovery(t *testing.T) {
 	ctx := context.Background()
 	primary, changePrimary := subServer(t, uriA)
-	notice := strings.SplitN(uriC, "#", 2)[0] + "#" + url.PathEscape("⛔ Доступ приостановлен на сутки")
+	const reason = "⛔ Доступ приостановлен на сутки — превышен лимит"
+	notice := strings.SplitN(uriC, "#", 2)[0] + "#" + url.PathEscape(reason)
 	var count atomic.Int32
 	var response atomic.Value
 	response.Store(uriC)
@@ -131,8 +132,11 @@ func TestSuspendedSubscriptionSkipsAutomaticRefreshUntilManualRecovery(t *testin
 	if err != nil || count.Load() != 2 || len(servers) != 1 || servers[0].RawURI != uriB {
 		t.Fatalf("automatic refresh did not skip the suspended source: requests=%d, %v, %v", count.Load(), servers, err)
 	}
+	if data := sm.GetData(); data.SecondarySuspensionReason != reason || data.SuspensionReason != "" {
+		t.Fatal("provider notice lost or attributed to the wrong subscription")
+	}
 	servers, err = sm.RefreshContext(ctx)
-	if err != nil || count.Load() != 3 || len(servers) != 2 || sm.GetData().SecondarySuspended {
+	if err != nil || count.Load() != 3 || len(servers) != 2 || sm.GetData().SecondarySuspended || sm.GetData().SecondarySuspensionReason != "" {
 		t.Fatalf("manual refresh did not restore the source: requests=%d, %v, %v", count.Load(), servers, err)
 	}
 	if _, err := sm.AutoRefreshContext(ctx); err != nil || count.Load() != 4 {

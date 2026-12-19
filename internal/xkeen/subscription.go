@@ -142,6 +142,7 @@ func (sm *SubscriptionManager) UpdateSourceContext(ctx context.Context, source i
 		sm.data.SecondaryName = ""
 		sm.data.SecondaryDetectedName = ""
 		sm.data.SecondarySuspended = false
+		sm.data.SecondarySuspensionReason = ""
 		sm.applyRefreshLocked(source, nil)
 		sm.data.SecondaryLastUpdated = time.Time{}
 		servers := append([]models.Server(nil), sm.data.Servers...)
@@ -271,11 +272,13 @@ func (sm *SubscriptionManager) refreshContext(ctx context.Context, automatic boo
 func (sm *SubscriptionManager) applyDownloadLocked(source int, fetched downloadedSubscription) {
 	if source == 0 {
 		sm.data.Suspended = fetched.suspended
+		sm.data.SuspensionReason = fetched.suspensionReason
 		if !fetched.suspended || fetched.title != "" {
 			sm.data.DetectedName = fetched.title
 		}
 	} else {
 		sm.data.SecondarySuspended = fetched.suspended
+		sm.data.SecondarySuspensionReason = fetched.suspensionReason
 		if !fetched.suspended || fetched.title != "" {
 			sm.data.SecondaryDetectedName = fetched.title
 		}
@@ -564,9 +567,10 @@ func (sm *SubscriptionManager) SelectNext() (*models.Server, error) {
 }
 
 type downloadedSubscription struct {
-	servers   []models.Server
-	title     string
-	suspended bool
+	servers          []models.Server
+	title            string
+	suspended        bool
+	suspensionReason string
 }
 
 func (sm *SubscriptionManager) downloadAndParseContext(ctx context.Context, url string) (downloadedSubscription, error) {
@@ -633,6 +637,7 @@ func (sm *SubscriptionManager) downloadAndParseContext(ctx context.Context, url 
 			return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
 		}) != suffix) {
 			fetched.suspended = true
+			fetched.suspensionReason = servers[0].Name
 			fetched.servers = nil
 		}
 	}

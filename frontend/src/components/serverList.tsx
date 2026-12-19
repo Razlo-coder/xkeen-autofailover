@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { IconActivityHeartbeat } from '@tabler/icons-react'
 import { ServerCard } from './serverCard'
 import { ServerGroupCard } from './serverGroupCard'
@@ -106,7 +107,9 @@ function SourceSection({
                 <span className='font-medium'>
                     {source.name || `Подписка ${source.id + 1}`}
                     <span className='ml-2 text-sm font-normal text-muted-foreground'>
-                        {entries.length} карточек · {servers.length} узлов
+                        {source.suspended
+                            ? 'Доступ приостановлен'
+                            : `${entries.length} карточек · ${servers.length} узлов`}
                     </span>
                 </span>
                 <span className='text-muted-foreground'>
@@ -116,6 +119,20 @@ function SourceSection({
             {!collapsed && (
                 <>
                     <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3'>
+                        {source.suspended && (
+                            <Card
+                                role='status'
+                                className='col-span-full gap-1 px-4 ring-amber-500/50'
+                            >
+                                <span className='text-xs text-muted-foreground'>
+                                    Сообщение провайдера
+                                </span>
+                                <p className='font-medium whitespace-pre-wrap [overflow-wrap:anywhere]'>
+                                    {source.suspension_reason ||
+                                        'Обновите подписку вручную, чтобы получить причину приостановки.'}
+                                </p>
+                            </Card>
+                        )}
                         {visible.map(entry =>
                             entry.kind === 'group' ? (
                                 <ServerGroupCard
@@ -192,7 +209,7 @@ export function ServerList({
                     variant='outline'
                     size='sm'
                     onClick={onCheckAll}
-                    disabled={loading || checking}
+                    disabled={loading || checking || servers.length === 0}
                 >
                     <IconActivityHeartbeat className='size-4' />
                     {checking ? 'Пинг...' : 'Пинг'}
@@ -212,7 +229,7 @@ export function ServerList({
                     loading={loading}
                 />
             ))}
-            {servers.length === 0 && (
+            {servers.length === 0 && !sources.some(s => s.suspended) && (
                 <div className='py-8 text-center text-sm text-muted-foreground'>
                     Нет серверов. Добавьте подписку.
                 </div>
