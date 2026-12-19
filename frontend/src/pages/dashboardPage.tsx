@@ -193,6 +193,9 @@ export function DashboardPage() {
     })
 
     const s = status.data
+    const currentSource = subscription.data?.sources?.find(
+        source => source.id === s?.current_source_id && source.url,
+    )
 
     return (
         <div className='min-h-screen'>
@@ -221,10 +224,16 @@ export function DashboardPage() {
                                 speedDegraded={s?.speed_degraded ?? false}
                             />
                             {s?.current_server && (
-                                <span className='text-xs text-muted-foreground'>
-                                    {subscription.data?.sources?.[1]?.url &&
-                                        s.current_source_id !== undefined &&
-                                        `№${s.current_source_id + 1} · `}
+                                <span className='min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]'>
+                                    {currentSource && (
+                                        <>
+                                            <span className='font-medium text-foreground'>
+                                                {currentSource.name ||
+                                                    `Подписка ${currentSource.id + 1}`}
+                                            </span>
+                                            {' · '}
+                                        </>
+                                    )}
                                     {s.current_server}
                                     {s.protocol && ` (${s.protocol})`}
                                 </span>
